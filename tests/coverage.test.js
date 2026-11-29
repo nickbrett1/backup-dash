@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   buildCoverage,
   createCoverageReader,
@@ -364,6 +367,11 @@ describe("coverage reader", () => {
     expect(walks.every((call) => call.options.timeoutMs === 180_000)).toBe(
       true,
     );
+    // The largest tree exceeds Node's default child-process buffer; the walking
+    // calls must carry the larger coverage cap.
+    expect(
+      walks.every((call) => call.options.maxBuffer > 16 * 1024 * 1024),
+    ).toBe(true);
     expect(result.value.totals.bytes).toBe(DATASET_FILE * 2 + 120);
   });
 
@@ -443,4 +451,71 @@ describe("coverage config defaults", () => {
       process.env = saved;
     }
   });
+
+  it("gives coverage ls calls more than Node's 16 MiB default buffer", () => {
+    const saved = { ...process.env };
+    delete process.env.COVERAGE_LS_MAX_BUFFER_BYTES;
+    try {
+      expect(config().coverageLsMaxBufferBytes).toBeGreaterThan(
+        16 * 1024 * 1024,
+      );
+    } finally {
+      process.env = saved;
+    }
+  });
+});
+
+describe("coverage with a directory larger than the default buffer", () => {
+  it("enumerates it instead of failing with a maxBuffer error", async () => {
+    // Regression: the largest top-level tree (all container data) produced more
+    // `restic ls` output than Node's 16 MiB child-process cap, and the row
+    // rendered status "error" with ERR_CHILD_PROCESS_STDIO_MAXBUFFER.
+    const dir = mkdtempSync(join(tmpdir(), "bd-coverage-big-"));
+    const savedPath = process.env.PATH;
+    const NODES = 400_000; // ~28 MB of JSON lines, comfortably over 16 MiB
+    const stub = join(dir, "restic");
+    writeFileSync(
+      stub,
+      `#!${process.execPath}
+const args = process.argv.slice(2);
+const out = (value) => process.stdout.write(value);
+if (args.includes("snapshots")) {
+  out(JSON.stringify([{ id: "snap1", short_id: "snap1", time: "2026-11-29T08:45:00Z" }]));
+} else if (args.at(-1) === "/srv") {
+  out(
+    [
+      JSON.stringify({ path: "/srv", type: "dir" }),
+      JSON.stringify({ path: "/srv/big", type: "dir" }),
+    ].join("\\n") + "\\n",
+  );
+} else {
+  const lines = [];
+  for (let i = 0; i < ${NODES}; i += 1) {
+    lines.push(
+      JSON.stringify({ path: "/srv/big/file-" + i, type: "file", size: 1 }),
+    );
+  }
+  out(lines.join("\\n") + "\\n");
+}
+`,
+    );
+    chmodSync(stub, 0o755);
+    process.env.PATH = `${dir}:${savedPath}`;
+    try {
+      const reader = createCoverageReader({
+        readExclude: () => "",
+        excludePath: "/backup/exclude.txt",
+      });
+      const result = await reader.get();
+      expect(result.degraded).toBe(false);
+      expect(result.value.warnings).toEqual([]);
+      const row = result.value.rows.find((item) => item.path === "/srv/big");
+      expect(row.status).toBe("included");
+      expect(row.items).toBe(NODES);
+      expect(row.error).toBeNull();
+    } finally {
+      process.env.PATH = savedPath;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
 });

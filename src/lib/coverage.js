@@ -375,6 +375,7 @@ export function createCoverageReader({
   readExclude = () => readFileSync(excludePath, "utf8"),
   ttlMs = config().coverageTtlMs,
   timeoutMs = config().coverageTimeoutMs,
+  maxBuffer = config().coverageLsMaxBufferBytes,
   root = COVERAGE_ROOT,
   now = () => Date.now(),
 } = {}) {
@@ -393,7 +394,11 @@ export function createCoverageReader({
       // No --recursive: restic lists this directory and its direct children,
       // which is the cheap discovery call. A recursive walk of /srv is exactly
       // what this design exists to avoid.
-      await ls(snapshotId, rootPath, { recursive: false, timeoutMs }),
+      await ls(snapshotId, rootPath, {
+        recursive: false,
+        timeoutMs,
+        maxBuffer,
+      }),
     );
     return nodes
       .filter((node) => node.path !== rootPath)
@@ -427,11 +432,17 @@ export function createCoverageReader({
     const errors = [];
     for (const path of roots) {
       try {
-        nodes.push(
-          ...parseLsJson(
-            await ls(latest.id, path, { recursive: true, timeoutMs }),
-          ),
-        );
+        // Not `nodes.push(...parseLsJson(...))`: spreading a six-figure node
+        // list overflows the call stack ("Maximum call stack size exceeded").
+        for (const node of parseLsJson(
+          await ls(latest.id, path, {
+            recursive: true,
+            timeoutMs,
+            maxBuffer,
+          }),
+        )) {
+          nodes.push(node);
+        }
       } catch (error) {
         // One unreadable subtree degrades its row; the rest of the report is
         // still worth rendering.

@@ -65,6 +65,7 @@ services:
       CACHE_TTL_MS: ${CACHE_TTL_MS:-60000}
       COVERAGE_TTL_MS: ${COVERAGE_TTL_MS:-3600000}
       COVERAGE_TIMEOUT_MS: ${COVERAGE_TIMEOUT_MS:-180000}
+      COVERAGE_LS_MAX_BUFFER_BYTES: ${COVERAGE_LS_MAX_BUFFER_BYTES:-536870912}
       HISTORY_PATH: ${HISTORY_PATH:-/data/history.jsonl}
     labels:
       - "com.centurylinklabs.watchtower.enable=true"

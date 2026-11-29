@@ -102,12 +102,17 @@ function withMutex(fn) {
   return run;
 }
 
-function execRestic(argv, { timeoutMs, env }) {
+// Node's default stdout cap is 1 MiB, which a large `restic ls --recursive`
+// blows through. The default here is generous for small reads; callers that
+// legitimately stream more (coverage's per-directory walks) pass their own.
+const DEFAULT_MAX_BUFFER = 16 * 1024 * 1024;
+
+function execRestic(argv, { timeoutMs, maxBuffer, env }) {
   return new Promise((resolve, reject) => {
     execFile(
       "restic",
       argv,
-      { timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024, env },
+      { timeout: timeoutMs, maxBuffer: maxBuffer ?? DEFAULT_MAX_BUFFER, env },
       (error, stdout, stderr) => {
         if (error) {
           const detail = stderr
@@ -145,6 +150,7 @@ export async function runRestic(verbName, args = [], overrides = {}) {
   return withMutex(() =>
     execRestic(argv, {
       timeoutMs: overrides.timeoutMs ?? cfg.resticTimeoutMs,
+      maxBuffer: overrides.maxBuffer,
       env,
     }),
   );
@@ -176,16 +182,20 @@ export async function repoStats() {
  *
  * @param {string} snapshotId
  * @param {string} path absolute path inside the snapshot
+ * @param {{recursive?: boolean, timeoutMs?: number, maxBuffer?: number}} [options]
  */
 export async function lsSnapshotJson(
   snapshotId,
   path,
-  { recursive = true, timeoutMs } = {},
+  { recursive = true, timeoutMs, maxBuffer } = {},
 ) {
   const args = ["--json"];
   if (recursive) args.push("--recursive");
   args.push(snapshotId, path);
-  return runRestic("LS", args, timeoutMs === undefined ? {} : { timeoutMs });
+  const overrides = {};
+  if (timeoutMs !== undefined) overrides.timeoutMs = timeoutMs;
+  if (maxBuffer !== undefined) overrides.maxBuffer = maxBuffer;
+  return runRestic("LS", args, overrides);
 }
 
 export async function resticVersion() {
