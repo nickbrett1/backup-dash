@@ -15,8 +15,11 @@ import { basename, extname, join, relative } from "node:path";
 // `ssh/` and `cache/` (see deploy/), so `ssh/id_ed25519_restic`,
 // `ssh/id_ed25519_ryzen` and everything in `cache/` are in NO snapshot. Without
 // them here the page renders those paths under "Other" and a reader concludes
-// the private keys are backed up. `state` and `secrets` are local-only bookkeeping
-// (lock/state files and credentials) that was never backup content either.
+// the private keys are backed up. `state` (lock/state files) is likewise
+// excluded by the host's `exclude.txt`, so it is in no snapshot. `secrets/` is
+// the opposite: it IS in every snapshot (private keys and `dashboard.env`), and
+// is skipped here only so this listing does not surface credentials. Credentials
+// are backed up.
 const SKIP = new Set(["state", "secrets", "ssh", "cache"]);
 
 function walk(root, dir, depth, maxDepth, out) {

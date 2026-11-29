@@ -46,7 +46,9 @@
   run. Everything else under <code class="mono">/srv</code>, including
   <code class="mono">/srv/datasets</code>, is included in the snapshot but is
   not itemised on this page, so absence here is not evidence that something was
-  skipped. Likewise <code class="mono">ssh/</code> and
+  skipped. <code class="mono">secrets/</code> is also not itemised here even
+  though it is in the snapshot — it holds credentials, so it is left out
+  deliberately. Likewise <code class="mono">ssh/</code> and
   <code class="mono">cache/</code> are left out of the listing because the host excludes
   them from restic — they are in no snapshot.
 </p>
