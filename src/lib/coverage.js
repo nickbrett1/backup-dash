@@ -101,7 +101,7 @@ function compileRule(raw) {
         .some((segment) => re.test(segment));
   }
   const absolute = pattern.startsWith("/") ? pattern : `/${pattern}`;
-   
+
   const re = globRegExp(absolute);
   return (path) => ancestors(path).some((ancestor) => re.test(ancestor));
 }
