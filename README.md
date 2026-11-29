@@ -28,15 +28,15 @@ If a feature needs one of those relaxed, that is a design change, not a tweak.
 
 ## Routes
 
-| Route         | Reads                                      | Notes                                                     |
-| ------------- | ------------------------------------------ | --------------------------------------------------------- |
-| `/`           | state file, DAG, suspend flag, own history | never touches restic or SSH                               |
-| `/tile`       | same                                       | Homepage iframe: one status line, one meter, no chrome    |
-| `/contents`   | state + `/backup` tree                     | containers by count only — `staging/` is `root:root 0700` |
-| `/snapshots`  | NAS over SSH                               | sizes for the newest 12 only                              |
-| `/repo`       | restic `snapshots` + `stats`               | cross-checks `repo_bytes`                                 |
-| `/health`     | —                                          | the container HEALTHCHECK target                          |
-| `/api/status` | as `/`                                     | debugging only                                            |
+| Route         | Reads                                      | Notes                                                                                          |
+| ------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| `/`           | state file, DAG, suspend flag, own history | never touches restic or SSH                                                                    |
+| `/tile`       | same                                       | Homepage iframe: one status line, one meter, no chrome                                         |
+| `/contents`   | state + `/backup` tree                     | **staging only** — not a coverage report; `/srv` payloads are in the snapshot but never listed |
+| `/snapshots`  | NAS over SSH                               | sizes for the newest 12 only                                                                   |
+| `/repo`       | restic `snapshots` + `stats`               | cross-checks `repo_bytes`                                                                      |
+| `/health`     | —                                          | the container HEALTHCHECK target                                                               |
+| `/api/status` | as `/`                                     | debugging only                                                                                 |
 
 Each source has its own 60 s cache, single-flight, stale-while-error. **No page
 500s because a source is down**; the panel says `degraded` with its `as_of`.

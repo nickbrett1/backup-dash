@@ -53,6 +53,18 @@ const contents = {
 };
 
 describe("contents page", () => {
+  it("labels itself as staging, not as a coverage report", () => {
+    render(Contents, { data: { status, contents } });
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Staging contents" }),
+    ).toBeInTheDocument();
+    // The page must say that /srv beyond the staging tree is in the snapshot but
+    // not itemised here: the old "What is backed up" heading answered a
+    // different question than the one this page can actually answer.
+    expect(screen.getByText(/Staged artifacts only/)).toBeInTheDocument();
+    expect(screen.getByText(/\/srv\/datasets/)).toBeInTheDocument();
+    expect(screen.queryByText(/What is backed up/)).not.toBeInTheDocument();
+  });
   it("renders groups and never turns an absent count into zero", () => {
     render(Contents, { data: { status, contents } });
     expect(screen.getByText("pg/app.dump")).toBeInTheDocument();

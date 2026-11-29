@@ -31,15 +31,26 @@
   ];
 </script>
 
-<svelte:head><title>backup-dash — contents</title></svelte:head>
+<svelte:head><title>backup-dash — staging contents</title></svelte:head>
 
-<h1>What is backed up</h1>
+<h1>Staging contents</h1>
 <p class="sub">
   Names and sizes from <code class="mono"
     >{contents.value?.root ?? "/backup"}</code
   >, including <code class="mono">staging/</code> — the dumps the pipeline
   collects before a run. The container runs as root, so the host's
   <code class="mono">root:root 0700</code> on that directory does not hide it.
+</p>
+<p class="sub">
+  Staged artifacts only — the dumps and config the pipeline collects before a
+  run. Everything else under <code class="mono">/srv</code>, including
+  <code class="mono">/srv/datasets</code>, is included in the snapshot but is
+  not itemised on this page, so absence here is not evidence that something was
+  skipped. <code class="mono">secrets/</code> is also not itemised here even
+  though it is in the snapshot — it holds credentials, so it is left out
+  deliberately. Likewise <code class="mono">ssh/</code> and
+  <code class="mono">cache/</code> are left out of the listing because the host excludes
+  them from restic — they are in no snapshot.
 </p>
 
 <div class="grid">

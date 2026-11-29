@@ -135,7 +135,7 @@ describe("app smoke test", () => {
       },
     };
     render(Page, { data: { status: walked, loadError: null } });
-    expect(screen.getByText("Contents")).toBeInTheDocument();
+    expect(screen.getByText("Staging contents")).toBeInTheDocument();
     expect(screen.getByText(/containers walked/)).toBeInTheDocument();
     expect(screen.getByText(/4 pg \/ 9 sqlite dumps/)).toBeInTheDocument();
   });

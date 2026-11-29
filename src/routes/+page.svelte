@@ -215,7 +215,7 @@
       </div>
     </div>
     <div class="card">
-      <h2>Contents</h2>
+      <h2>Staging contents</h2>
       <div class="value">
         {Number.isFinite(status.state.containers)
           ? num(status.state.containers)

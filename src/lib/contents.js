@@ -10,7 +10,17 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { basename, extname, join, relative } from "node:path";
 
-const SKIP = new Set(["state", "secrets"]);
+// Paths under $BACKUP_DIR that are never listed, because listing them would
+// imply they reached a snapshot. The host's restic `exclude.txt` excludes
+// `ssh/` and `cache/` (see deploy/), so `ssh/id_ed25519_restic`,
+// `ssh/id_ed25519_ryzen` and everything in `cache/` are in NO snapshot. Without
+// them here the page renders those paths under "Other" and a reader concludes
+// the private keys are backed up. `state` (lock/state files) is likewise
+// excluded by the host's `exclude.txt`, so it is in no snapshot. `secrets/` is
+// the opposite: it IS in every snapshot (private keys and `dashboard.env`), and
+// is skipped here only so this listing does not surface credentials. Credentials
+// are backed up.
+const SKIP = new Set(["state", "secrets", "ssh", "cache"]);
 
 function walk(root, dir, depth, maxDepth, out) {
   let entries;
@@ -20,6 +30,10 @@ function walk(root, dir, depth, maxDepth, out) {
     return; // unreadable subtree: skip silently, the parent still renders
   }
   for (const entry of entries) {
+    // Top-level skip happens here, not only in groupContents: the "On disk"
+    // total and the file count must not include paths that are in no snapshot,
+    // or the same false claim moves from the table to the headline number.
+    if (depth === 1 && SKIP.has(entry.name)) continue;
     const full = join(dir, entry.name);
     let stats;
     try {
