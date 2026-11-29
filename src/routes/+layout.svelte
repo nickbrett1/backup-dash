@@ -7,6 +7,7 @@
   const links = [
     { href: "/", label: "Overview" },
     { href: "/contents", label: "Staging contents" },
+    { href: "/coverage", label: "Snapshot coverage" },
     { href: "/snapshots", label: "NAS snapshots" },
     { href: "/repo", label: "Restic repo" },
   ];

@@ -49,8 +49,10 @@
   skipped. <code class="mono">secrets/</code> is also not itemised here even
   though it is in the snapshot — it holds credentials, so it is left out
   deliberately. Likewise <code class="mono">ssh/</code> and
-  <code class="mono">cache/</code> are left out of the listing because the host excludes
-  them from restic — they are in no snapshot.
+  <code class="mono">cache/</code> are left out of the listing because the host
+  excludes them from restic — they are in no snapshot. For what actually reached
+  the snapshot, measured from the snapshot itself, see
+  <a href="/coverage">Snapshot coverage</a>.
 </p>
 
 <div class="grid">

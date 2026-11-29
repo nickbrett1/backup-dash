@@ -1,0 +1,446 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildCoverage,
+  createCoverageReader,
+  createExcludeMatcher,
+  directChildren,
+  parseExcludeFile,
+  parseLsJson,
+  summarise,
+} from "../src/lib/coverage.js";
+import { formatBytes } from "../src/lib/status.js";
+import { config } from "../src/lib/config.js";
+
+const EXCLUDE = `# paths the backup job leaves out of restic
+/srv/datasets-cache
+/srv/.um790-backup/{state,cache,ssh,staging/.tmp}
+`;
+
+// 13,653,072,493 bytes for databento/data alone, verified against snapshot
+// 280eb03c. The rest of /srv/datasets takes the aggregate to 16,000,000,000
+// bytes, which formatBytes renders as "14.9 GB" — the number the view must show.
+const DATABENTO = 13_653_072_493;
+const DATASETS_TOTAL = 16_000_000_000;
+
+function line(path, type = "file", size = 0) {
+  return JSON.stringify({ path, type, size });
+}
+
+function ls(...nodes) {
+  return `${nodes.join("\n")}\n`;
+}
+
+/** A healthy snapshot: datasets present, its cache and the backup internals excluded. */
+function healthyNodes() {
+  return [
+    { path: "/srv/datasets", type: "dir", size: 0 },
+    { path: "/srv/datasets/databento", type: "dir", size: 0 },
+    { path: "/srv/datasets/databento/data", type: "dir", size: 0 },
+    {
+      path: "/srv/datasets/databento/data/ohlcv.parquet",
+      type: "file",
+      size: DATABENTO,
+    },
+    {
+      path: "/srv/datasets/other.bin",
+      type: "file",
+      size: DATASETS_TOTAL - DATABENTO,
+    },
+    { path: "/srv/.um790-backup", type: "dir", size: 0 },
+    { path: "/srv/.um790-backup/secrets", type: "dir", size: 0 },
+    {
+      path: "/srv/.um790-backup/secrets/dashboard.env",
+      type: "file",
+      size: 120,
+    },
+    { path: "/srv/.um790-backup/staging", type: "dir", size: 0 },
+    { path: "/srv/.um790-backup/staging/pg", type: "dir", size: 0 },
+    {
+      path: "/srv/.um790-backup/staging/pg/app.dump",
+      type: "file",
+      size: 2048,
+    },
+  ];
+}
+
+function healthyCoverage(overrides = {}) {
+  return buildCoverage({
+    snapshot: {
+      id: "280eb03c00000000000000000000000000000000000000000000000000000000",
+      short_id: "280eb03c",
+      time: "2026-11-29T08:45:00.000Z",
+    },
+    roots: ["/srv/.um790-backup", "/srv/datasets"],
+    nodes: healthyNodes(),
+    baselineRoots: ["/srv/.um790-backup", "/srv/datasets"],
+    excludeText: EXCLUDE,
+    excludePath: "/backup/exclude.txt",
+    ...overrides,
+  });
+}
+
+describe("exclude.txt parsing", () => {
+  it("skips comments and blanks, and expands braces into separate paths", () => {
+    expect(parseExcludeFile(EXCLUDE)).toEqual([
+      "/srv/datasets-cache",
+      "/srv/.um790-backup/state",
+      "/srv/.um790-backup/cache",
+      "/srv/.um790-backup/ssh",
+      "/srv/.um790-backup/staging/.tmp",
+    ]);
+    expect(parseExcludeFile("")).toEqual([]);
+    expect(parseExcludeFile(undefined)).toEqual([]);
+  });
+
+  it("matches a path, its descendants, a glob, and a bare name", () => {
+    const match = createExcludeMatcher([
+      "/srv/datasets-cache",
+      "/srv/.um790-backup/staging/.tmp",
+      "/srv/**/cache.db",
+      "node_modules",
+    ]);
+    expect(match("/srv/datasets-cache")).toBe(true);
+    expect(match("/srv/datasets-cache/nested/file")).toBe(true);
+    expect(match("/srv/datasets-cache-other")).toBe(false);
+    expect(match("/srv/.um790-backup/staging/.tmp/x")).toBe(true);
+    expect(match("/srv/app/node_modules/pkg")).toBe(true);
+    expect(match("/srv/app/index.js")).toBe(false);
+  });
+});
+
+describe("restic ls --json parsing", () => {
+  it("skips the header line and keeps nodes with a path and type", () => {
+    const stdout = ls(
+      JSON.stringify({ time: "2026-11-29T08:45:00Z", paths: ["/srv"] }),
+      line("/srv/datasets", "dir"),
+      line("/srv/datasets/a.parquet", "file", 10),
+      "not json",
+    );
+    expect(parseLsJson(stdout)).toEqual([
+      { path: "/srv/datasets", type: "dir", size: 0 },
+      { path: "/srv/datasets/a.parquet", type: "file", size: 10 },
+    ]);
+    expect(parseLsJson("")).toEqual([]);
+  });
+});
+
+describe("aggregation", () => {
+  it("sums files under a prefix and counts only files as items", () => {
+    expect(summarise(healthyNodes(), "/srv/datasets")).toEqual({
+      present: true,
+      items: 2,
+      bytes: DATASETS_TOTAL,
+    });
+    expect(formatBytes(DATASETS_TOTAL)).toBe("14.9 GB");
+  });
+
+  it("reports a path with no nodes as absent, not as empty", () => {
+    expect(summarise(healthyNodes(), "/srv/datasets-cache")).toEqual({
+      present: false,
+      items: 0,
+      bytes: 0,
+    });
+  });
+
+  it("breaks a top-level row into immediate children", () => {
+    const children = directChildren(healthyNodes(), "/srv/.um790-backup");
+    expect(children.map((child) => child.path)).toEqual([
+      "/srv/.um790-backup/secrets",
+      "/srv/.um790-backup/staging",
+    ]);
+    expect(children[0]).toMatchObject({ items: 1, bytes: 120 });
+  });
+});
+
+describe("coverage report", () => {
+  it("shows /srv/datasets as included with its byte total", () => {
+    const coverage = healthyCoverage();
+    const datasets = coverage.rows.find((row) => row.path === "/srv/datasets");
+    expect(datasets).toMatchObject({
+      status: "included",
+      present: true,
+      excluded: false,
+      items: 2,
+      bytes: DATASETS_TOTAL,
+    });
+    expect(formatBytes(datasets.bytes)).toBe("14.9 GB");
+    expect(coverage.totals.bytes).toBe(DATASETS_TOTAL + 120 + 2048);
+  });
+
+  it("shows an excluded path as excluded, not as missing, and never as zero", () => {
+    const coverage = healthyCoverage();
+    const cache = coverage.rows.find(
+      (row) => row.path === "/srv/datasets-cache",
+    );
+    expect(cache).toMatchObject({
+      status: "excluded",
+      present: false,
+      excluded: true,
+      items: null,
+      bytes: null,
+    });
+    // The backup internals are excluded too, and are rows in their own right —
+    // that is what keeps them from reading as gaps.
+    const state = coverage.rows.find(
+      (row) => row.path === "/srv/.um790-backup/state",
+    );
+    expect(state.status).toBe("excluded");
+    expect(state.bytes).toBeNull();
+    // secrets/ is NOT excluded and is in the snapshot: it appears in the
+    // breakdown of .um790-backup, not as an excluded row.
+    const backup = coverage.rows.find(
+      (row) => row.path === "/srv/.um790-backup",
+    );
+    expect(backup.status).toBe("included");
+    expect(backup.children.map((child) => child.path)).toContain(
+      "/srv/.um790-backup/secrets",
+    );
+    expect(
+      coverage.rows.find((row) => row.path === "/srv/.um790-backup/secrets"),
+    ).toBeUndefined();
+  });
+
+  it("has no warnings when exclude.txt and the snapshot agree", () => {
+    expect(healthyCoverage().warnings).toEqual([]);
+  });
+
+  it("warns when an excluded path appears in the snapshot", () => {
+    // The inverse of the --one-file-system case: the exclusion silently stopped
+    // working. A present-but-excluded path is the signal.
+    const coverage = healthyCoverage({
+      nodes: [
+        ...healthyNodes(),
+        { path: "/srv/datasets-cache", type: "dir", size: 0 },
+        { path: "/srv/datasets-cache/blob", type: "file", size: 10 },
+      ],
+    });
+    expect(
+      coverage.warnings.find(
+        (warning) =>
+          warning.kind === "excluded-but-present" &&
+          warning.path === "/srv/datasets-cache",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("warns when a path the exclude list does not mention is absent", () => {
+    // This is the --one-file-system regression: /srv/datasets is a separate
+    // btrfs filesystem, so a future flag would drop it from `ls` while
+    // exclude.txt stays silent. The baseline (previous snapshot) is what makes
+    // the vanished path nameable.
+    const coverage = healthyCoverage({
+      roots: ["/srv/.um790-backup"],
+      nodes: healthyNodes().filter(
+        (node) =>
+          node.path !== "/srv/datasets" &&
+          !node.path.startsWith("/srv/datasets/"),
+      ),
+      baselineRoots: ["/srv/.um790-backup", "/srv/datasets"],
+    });
+    const warning = coverage.warnings.find(
+      (item) =>
+        item.kind === "absent-unexplained" && item.path === "/srv/datasets",
+    );
+    expect(warning).toBeTruthy();
+    const row = coverage.rows.find((item) => item.path === "/srv/datasets");
+    expect(row.status).toBe("absent");
+    expect(row.bytes).toBeNull();
+  });
+
+  it("does not warn about an excluded path that is absent", () => {
+    const coverage = healthyCoverage();
+    expect(
+      coverage.warnings.some(
+        (warning) => warning.path === "/srv/datasets-cache",
+      ),
+    ).toBe(false);
+  });
+
+  it("warns once when exclude.txt cannot be read, and does not treat that as absence", () => {
+    const coverage = healthyCoverage({ excludeText: null });
+    expect(coverage.exclude.ok).toBe(false);
+    expect(coverage.warnings).toEqual([
+      { kind: "exclude-unreadable", path: "/backup/exclude.txt", detail: null },
+    ]);
+  });
+
+  it("degrades one row when a subtree cannot be listed, instead of dropping it", () => {
+    const coverage = healthyCoverage({
+      errors: [{ path: "/srv/.um790-backup", error: "restic failed (1)" }],
+    });
+    const row = coverage.rows.find(
+      (item) => item.path === "/srv/.um790-backup",
+    );
+    expect(row.status).toBe("error");
+    expect(row.error).toMatch(/restic failed/);
+    expect(coverage.warnings).toContainEqual({
+      kind: "unreadable",
+      path: "/srv/.um790-backup",
+      detail: "restic failed (1)",
+    });
+    // The other top-level row still renders.
+    expect(
+      coverage.rows.find((item) => item.path === "/srv/datasets").status,
+    ).toBe("included");
+  });
+});
+
+describe("coverage reader", () => {
+  const snapshots = [
+    { id: "bbb", short_id: "bbb", time: "2026-11-29T08:45:00Z" },
+    { id: "aaa", short_id: "aaa", time: "2026-11-28T08:45:00Z" },
+  ];
+
+  function fakeLs(calls) {
+    return async (snapshotId, path, options = {}) => {
+      calls.push({ snapshotId, path, options });
+      if (path === "/srv") {
+        return ls(
+          line("/srv", "dir"),
+          line("/srv/datasets", "dir"),
+          line("/srv/.um790-backup", "dir"),
+        );
+      }
+      if (path === "/srv/datasets") {
+        return ls(
+          line("/srv/datasets", "dir"),
+          line("/srv/datasets/a.parquet", "file", DATASET_FILE),
+          line("/srv/datasets/b.parquet", "file", DATASET_FILE),
+        );
+      }
+      if (path === "/srv/.um790-backup") {
+        return ls(
+          line("/srv/.um790-backup", "dir"),
+          line("/srv/.um790-backup/secrets", "dir"),
+          line("/srv/.um790-backup/secrets/dashboard.env", "file", 120),
+        );
+      }
+      throw new Error(`unexpected path ${path}`);
+    };
+  }
+
+  const DATASET_FILE = 8_000_000_000;
+
+  function reader(overrides = {}) {
+    const calls = [];
+    let nowMs = 1_000_000;
+    const instance = createCoverageReader({
+      loadSnapshotList: async () => snapshots,
+      ls: fakeLs(calls),
+      readExclude: () => EXCLUDE,
+      excludePath: "/backup/exclude.txt",
+      ttlMs: 3_600_000,
+      timeoutMs: 180_000,
+      now: () => nowMs,
+      ...overrides,
+    });
+    return {
+      instance,
+      calls,
+      advance: (ms) => {
+        nowMs += ms;
+      },
+    };
+  }
+
+  it("walks each top-level directory recursively, with the longer timeout", async () => {
+    const { instance, calls } = reader();
+    const result = await instance.get();
+    expect(result.degraded).toBe(false);
+
+    const discovery = calls.filter((call) => call.path === "/srv");
+    // Two snapshots (current + baseline), neither recursive: discovery is cheap.
+    expect(discovery).toHaveLength(2);
+    expect(discovery.every((call) => call.options.recursive === false)).toBe(
+      true,
+    );
+
+    const walks = calls.filter((call) => call.path !== "/srv");
+    expect(walks.map((call) => call.path)).toEqual([
+      "/srv/datasets",
+      "/srv/.um790-backup",
+    ]);
+    expect(walks.every((call) => call.options.recursive === true)).toBe(true);
+    expect(walks.every((call) => call.options.timeoutMs === 180_000)).toBe(
+      true,
+    );
+    expect(result.value.totals.bytes).toBe(DATASET_FILE * 2 + 120);
+  });
+
+  it("caches for an hour, not the default minute", async () => {
+    const { instance, calls, advance } = reader();
+    await instance.get();
+    const afterFirst = calls.length;
+
+    advance(59_000); // beyond the 60 s default: still a hit here
+    await instance.get();
+    expect(calls.length).toBe(afterFirst);
+
+    advance(3_600_000); // past the hour: reload
+    await instance.get();
+    expect(calls.length).toBeGreaterThan(afterFirst);
+  });
+
+  it("is single-flight: concurrent readers share one walk", async () => {
+    const { instance, calls } = reader();
+    const results = await Promise.all([
+      instance.get(),
+      instance.get(),
+      instance.get(),
+    ]);
+    expect(results.map((result) => result.value.totals.bytes)).toEqual([
+      DATASET_FILE * 2 + 120,
+      DATASET_FILE * 2 + 120,
+      DATASET_FILE * 2 + 120,
+    ]);
+    // One discovery for the latest snapshot, one for the baseline, two walks.
+    expect(calls).toHaveLength(4);
+  });
+
+  it("serves the last good report, flagged degraded, when restic dies", async () => {
+    let fail = false;
+    const { instance, advance } = reader({
+      loadSnapshotList: async () => {
+        if (fail) throw new Error("restic failed (1)");
+        return snapshots;
+      },
+    });
+    const first = await instance.get();
+    expect(first.degraded).toBe(false);
+
+    fail = true;
+    advance(3_600_001);
+    const second = await instance.get();
+    expect(second.degraded).toBe(true);
+    expect(second.error).toMatch(/restic failed/);
+    expect(second.value).toEqual(first.value);
+    expect(second.asOf).toBe(first.asOf);
+  });
+
+  it("resolves rather than rejecting when restic has never answered", async () => {
+    const instance = createCoverageReader({
+      loadSnapshotList: async () => {
+        throw new Error("no repo");
+      },
+      ls: async () => "",
+      readExclude: () => EXCLUDE,
+    });
+    const result = await instance.get();
+    expect(result.degraded).toBe(true);
+    expect(result.value).toBeUndefined();
+  });
+});
+
+describe("coverage config defaults", () => {
+  it("defaults to an hourly cache and a three-minute per-directory timeout", () => {
+    const saved = { ...process.env };
+    delete process.env.COVERAGE_TTL_MS;
+    delete process.env.COVERAGE_TIMEOUT_MS;
+    try {
+      expect(config().coverageTtlMs).toBe(3_600_000);
+      expect(config().coverageTimeoutMs).toBe(180_000);
+    } finally {
+      process.env = saved;
+    }
+  });
+});

@@ -63,6 +63,8 @@ services:
       NEXT_RUN_CRON: "${NEXT_RUN_CRON:-30 3 * * *}"
       GRACE_MINUTES: ${GRACE_MINUTES:-180}
       CACHE_TTL_MS: ${CACHE_TTL_MS:-60000}
+      COVERAGE_TTL_MS: ${COVERAGE_TTL_MS:-3600000}
+      COVERAGE_TIMEOUT_MS: ${COVERAGE_TIMEOUT_MS:-180000}
       HISTORY_PATH: ${HISTORY_PATH:-/data/history.jsonl}
     labels:
       - "com.centurylinklabs.watchtower.enable=true"

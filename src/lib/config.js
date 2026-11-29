@@ -24,6 +24,10 @@ const DEFAULTS = {
   KNOWN_HOSTS: "/app/known_hosts",
   TZ: "America/New_York",
   CACHE_TTL_MS: "60000",
+  // Coverage walks the snapshot one top-level directory at a time; that is far
+  // more than one 20 s restic call, so it gets its own longer TTL and timeout.
+  COVERAGE_TTL_MS: "3600000",
+  COVERAGE_TIMEOUT_MS: "180000",
   RESTIC_TIMEOUT_MS: "20000",
   NAS_TIMEOUT_MS: "20000",
   // How long after the next scheduled run we tolerate silence before calling
@@ -62,6 +66,8 @@ export function config() {
     knownHosts: read("KNOWN_HOSTS"),
     timeZone: read("TZ"),
     cacheTtlMs: readInt("CACHE_TTL_MS"),
+    coverageTtlMs: readInt("COVERAGE_TTL_MS"),
+    coverageTimeoutMs: readInt("COVERAGE_TIMEOUT_MS"),
     resticTimeoutMs: readInt("RESTIC_TIMEOUT_MS"),
     nasTimeoutMs: readInt("NAS_TIMEOUT_MS"),
     graceMinutes: readInt("GRACE_MINUTES"),

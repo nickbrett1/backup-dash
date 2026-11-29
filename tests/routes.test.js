@@ -6,6 +6,7 @@ import { resetSourceCaches } from "../src/lib/sources.js";
 import { resetStatusReader } from "../src/lib/status.js";
 import { load as homeLoad } from "../src/routes/+page.server.js";
 import { load as contentsLoad } from "../src/routes/contents/+page.server.js";
+import { load as coverageLoad } from "../src/routes/coverage/+page.server.js";
 import { load as snapshotsLoad } from "../src/routes/snapshots/+page.server.js";
 import { load as repoLoad } from "../src/routes/repo/+page.server.js";
 import { load as tileLoad } from "../src/routes/tile/+page.server.js";
@@ -101,6 +102,12 @@ describe("route loads never 500", () => {
     expect(data.contents.value.files.length).toBeGreaterThanOrEqual(4);
     expect(data.contents.value.groups.pg).toHaveLength(2); // pg/ + staging/pg/
     expect(data.contents.value.groups.sqlite).toHaveLength(1);
+  });
+
+  it("coverage degrades when restic cannot run", async () => {
+    const data = await coverageLoad(headers);
+    expect(data.coverage.degraded).toBe(true);
+    expect(data.coverage.error).toBeTruthy();
   });
 
   it("repo degrades when restic cannot run", async () => {

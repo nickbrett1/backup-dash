@@ -14,9 +14,9 @@ build
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 
-# Test output
-coverage
-reports
+# Test output (root only - src/routes/coverage/ is a real page)
+/coverage
+/reports
 
 # OS
 .DS_Store
