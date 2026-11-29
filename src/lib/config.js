@@ -28,6 +28,10 @@ const DEFAULTS = {
   // more than one 20 s restic call, so it gets its own longer TTL and timeout.
   COVERAGE_TTL_MS: "3600000",
   COVERAGE_TIMEOUT_MS: "180000",
+  // `restic ls --recursive` prints one JSON node per file. The largest
+  // top-level directory (all container data) exceeds Node's default
+  // child-process buffer, so coverage's ls calls get a much larger cap.
+  COVERAGE_LS_MAX_BUFFER_BYTES: "536870912",
   RESTIC_TIMEOUT_MS: "20000",
   NAS_TIMEOUT_MS: "20000",
   // How long after the next scheduled run we tolerate silence before calling
@@ -68,6 +72,7 @@ export function config() {
     cacheTtlMs: readInt("CACHE_TTL_MS"),
     coverageTtlMs: readInt("COVERAGE_TTL_MS"),
     coverageTimeoutMs: readInt("COVERAGE_TIMEOUT_MS"),
+    coverageLsMaxBufferBytes: readInt("COVERAGE_LS_MAX_BUFFER_BYTES"),
     resticTimeoutMs: readInt("RESTIC_TIMEOUT_MS"),
     nasTimeoutMs: readInt("NAS_TIMEOUT_MS"),
     graceMinutes: readInt("GRACE_MINUTES"),
