@@ -55,16 +55,28 @@ const contents = {
 
 describe("contents page", () => {
   it("labels itself as staging, not as a coverage report", () => {
-    render(Contents, { data: { status, contents } });
+    const { container } = render(Contents, { data: { status, contents } });
     expect(
       screen.getByRole("heading", { level: 1, name: "Staging contents" }),
     ).toBeInTheDocument();
-    // The page must say that /srv beyond the staging tree is in the snapshot but
-    // not itemised here: the old "What is backed up" heading answered a
-    // different question than the one this page can actually answer.
-    expect(screen.getByText(/Staged artifacts only/)).toBeInTheDocument();
-    expect(screen.getByText(/\/srv\/datasets/)).toBeInTheDocument();
+    // One short subtitle, and nothing more: the scope caveats and the link to
+    // Snapshot coverage were removed as too much prose.
+    expect(
+      container
+        .querySelector("h1 + p.sub")
+        .textContent.replace(/\s+/g, " ")
+        .trim(),
+    ).toBe("Staged dumps and config in /backup, collected before a run.");
+    expect(screen.queryByText(/Staged artifacts only/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/\/srv\/datasets/)).not.toBeInTheDocument();
     expect(screen.queryByText(/What is backed up/)).not.toBeInTheDocument();
+  });
+  it("keeps the container caption to the bare count", () => {
+    render(Contents, { data: { status, contents } });
+    expect(screen.getByText("2 containers")).toBeInTheDocument();
+    expect(
+      screen.queryByText(/read from the pipeline's own/),
+    ).not.toBeInTheDocument();
   });
   it("renders groups and never turns an absent count into zero", () => {
     render(Contents, { data: { status, contents } });

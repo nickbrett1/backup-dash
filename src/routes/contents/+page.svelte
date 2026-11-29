@@ -8,14 +8,6 @@
   const named = $derived(
     contents.value?.containers ?? { dir: null, source: null, names: [] },
   );
-  const namedFrom = $derived.by(() => {
-    if (named.source === "containers.txt")
-      return `read from the pipeline's own ${named.dir}/containers.txt`;
-    if (named.source === "filenames")
-      return `taken from the filenames in ${named.dir} (that run wrote no manifest)`;
-    return null;
-  });
-
   // The manifest can disagree with the count the pipeline recorded; say so
   // rather than silently showing one of the two numbers.
   const countDiffers = $derived(
@@ -35,24 +27,9 @@
 
 <h1>Staging contents</h1>
 <p class="sub">
-  Names and sizes from <code class="mono"
+  Staged dumps and config in <code class="mono"
     >{contents.value?.root ?? "/backup"}</code
-  >, including <code class="mono">staging/</code> — the dumps the pipeline
-  collects before a run. The container runs as root, so the host's
-  <code class="mono">root:root 0700</code> on that directory does not hide it.
-</p>
-<p class="sub">
-  Staged artifacts only — the dumps and config the pipeline collects before a
-  run. Everything else under <code class="mono">/srv</code>, including
-  <code class="mono">/srv/datasets</code>, is included in the snapshot but is
-  not itemised on this page, so absence here is not evidence that something was
-  skipped. <code class="mono">secrets/</code> is also not itemised here even
-  though it is in the snapshot — it holds credentials, so it is left out
-  deliberately. Likewise <code class="mono">ssh/</code> and
-  <code class="mono">cache/</code> are left out of the listing because the host
-  excludes them from restic — they are in no snapshot. For what actually reached
-  the snapshot, measured from the snapshot itself, see
-  <a href="/coverage">Snapshot coverage</a>.
+  >, collected before a run.
 </p>
 
 <div class="grid">
@@ -111,7 +88,7 @@
   <h2>Container names</h2>
   {#if named.names.length}
     <p class="sub" style="margin-bottom:10px">
-      {named.names.length} containers, {namedFrom}.
+      {named.names.length} containers
     </p>
     <ul class="names">
       {#each named.names as name (name)}
