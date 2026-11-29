@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   buildResticArgv,
+  lsSnapshotJson,
   MUTATING_VERBS,
   ResticVerb,
   runRestic,
@@ -104,6 +105,37 @@ describe("restic argv invariant", () => {
     await runRestic("VERSION", ["--json"], { env: { ...process.env } });
     const recorded = readFileSync(argvFile, "utf8");
     expect(recorded).not.toContain("hunter2");
+  });
+});
+
+describe("ls is a read verb", () => {
+  it("is in the allowlist explicitly and is not listed as mutating", () => {
+    expect(ResticVerb.LS).toBe("ls");
+    expect(MUTATING_VERBS).not.toContain("ls");
+    const argv = buildResticArgv(ResticVerb.LS, ["--json", "abc", "/srv"], cfg);
+    expect(argv.indexOf("--no-lock")).toBeLessThan(argv.indexOf("ls"));
+  });
+
+  it("passes --recursive only when the caller asks for it", async () => {
+    // Discovery lists one directory level; the per-directory aggregation is
+    // recursive. Both go through the same closed verb.
+    await lsSnapshotJson("abc", "/srv", { recursive: false });
+    const discovery = readFileSync(argvFile, "utf8");
+    expect(discovery).toContain("ls");
+    expect(discovery).toContain("/srv");
+    expect(discovery).not.toContain("--recursive");
+
+    writeFileSync(argvFile, "");
+    await lsSnapshotJson("abc", "/srv/datasets", { recursive: true });
+    const walk = readFileSync(argvFile, "utf8");
+    expect(walk).toContain("--recursive");
+    expect(walk).toContain("/srv/datasets");
+  });
+
+  it("allows restic ls through runRestic", async () => {
+    await expect(
+      runRestic("LS", ["--json", "abc", "/srv"], { env: process.env }),
+    ).resolves.toBeDefined();
   });
 });
 

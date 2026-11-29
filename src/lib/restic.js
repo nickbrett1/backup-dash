@@ -18,6 +18,10 @@ export const ResticVerb = Object.freeze({
   STATS: "stats",
   VERSION: "version",
   CAT: "cat",
+  // `ls` is read-only: it walks a snapshot's tree and prints it. It is listed
+  // here explicitly so coverage can measure the snapshot itself; it stays out
+  // of MUTATING_VERBS below for the same reason.
+  LS: "ls",
 });
 
 const ALLOWED = new Set(Object.values(ResticVerb));
@@ -34,7 +38,6 @@ export const MUTATING_VERBS = Object.freeze([
   "copy",
   "mount",
   "dump",
-  "ls",
   "key",
   "migrate",
   "init",
@@ -161,6 +164,28 @@ export async function repoStats() {
       timeoutMs: 90_000,
     })) || "{}",
   );
+}
+
+/**
+ * List a snapshot's tree at `path`.
+ *
+ * `--recursive` is opt-in in restic: without it the command prints the named
+ * directory and its immediate children, which is the cheap discovery call
+ * coverage uses to find the top-level entries of /srv. With it, the whole
+ * subtree is printed (one JSON node per line).
+ *
+ * @param {string} snapshotId
+ * @param {string} path absolute path inside the snapshot
+ */
+export async function lsSnapshotJson(
+  snapshotId,
+  path,
+  { recursive = true, timeoutMs } = {},
+) {
+  const args = ["--json"];
+  if (recursive) args.push("--recursive");
+  args.push(snapshotId, path);
+  return runRestic("LS", args, timeoutMs === undefined ? {} : { timeoutMs });
 }
 
 export async function resticVersion() {
