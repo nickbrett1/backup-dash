@@ -1,4 +1,4 @@
 # Generated infra files (machine output) excluded from prettier --check.
 .agents/
-coverage/
+/coverage/
 wrangler.template.jsonc
