@@ -111,114 +111,40 @@ const coverage = {
   error: null,
   value: {
     root: "/srv",
-    snapshot: {
-      id: "280eb03c00000000000000000000000000000000000000000000000000000000",
-      short_id: "280eb03c",
-      time: "2026-11-29T08:45:00.000Z",
-    },
-    exclude: {
-      path: "/backup/exclude.txt",
-      ok: true,
-      patterns: ["/srv/datasets-cache", "/srv/.um790-backup/state"],
-    },
-    rows: [
+    datasets: [
       {
-        path: "/srv/.um790-backup",
-        status: "included",
-        excluded: false,
-        present: true,
-        items: 5,
-        bytes: 2168,
-        children: [
-          {
-            path: "/srv/.um790-backup/secrets",
-            present: true,
-            items: 1,
-            bytes: 120,
-          },
-        ],
-        error: null,
-      },
-      {
-        path: "/srv/.um790-backup/state",
-        status: "excluded",
-        excluded: true,
-        present: false,
-        items: null,
-        bytes: null,
-        children: [],
-        error: null,
-      },
-      {
-        path: "/srv/datasets",
-        status: "included",
-        excluded: false,
-        present: true,
+        name: "databento",
+        path: "/srv/datasets/databento",
         items: 2,
         bytes: 16_000_000_000,
-        children: [],
-        error: null,
       },
-      {
-        path: "/srv/datasets-cache",
-        status: "excluded",
-        excluded: true,
-        present: false,
-        items: null,
-        bytes: null,
-        children: [],
-        error: null,
-      },
+      { name: "fred", path: "/srv/datasets/fred", items: 1, bytes: 2048 },
     ],
-    warnings: [],
-    totals: { items: 7, bytes: 16_000_002_168 },
   },
 };
 
 describe("coverage page", () => {
-  it("shows /srv/datasets as included with 14.9 GB and excluded paths as decisions", () => {
+  it("lists dataset directories under /srv/datasets with their sizes", () => {
     render(Coverage, { data: { coverage } });
     expect(
-      screen.getByRole("heading", { level: 1, name: "Snapshot coverage" }),
+      screen.getByRole("heading", { level: 1, name: "Datasets" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("/srv/datasets")).toBeInTheDocument();
-    expect(screen.getAllByText("14.9 GB").length).toBeGreaterThan(0);
-    // Both excluded paths are visible rows, not gaps.
-    expect(screen.getAllByText("excluded").length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText("/srv/datasets-cache")).toBeInTheDocument();
-    // secrets/ is included and named in the breakdown of its parent row.
-    expect(screen.getByText("secrets")).toBeInTheDocument();
+    expect(screen.getByText(/Top-level directories under/)).toBeInTheDocument();
+    expect(screen.getByText("databento")).toBeInTheDocument();
+    expect(screen.getByText("fred")).toBeInTheDocument();
+    expect(screen.getByText("14.9 GB")).toBeInTheDocument();
+    expect(screen.getByText("2 KB")).toBeInTheDocument();
   });
 
-  it("labels itself as a different measurement from the staging counts", () => {
-    render(Coverage, { data: { coverage } });
-    expect(screen.getByText(/describe what the pipeline/)).toBeInTheDocument();
-    expect(
-      screen.getByRole("link", { name: "Staging contents" }),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/restic ls --recursive/)).toBeInTheDocument();
-  });
-
-  it("renders the cross-check warning that names the one-file-system risk", () => {
+  it("shows a single short line when there is nothing to list", () => {
     render(Coverage, {
       data: {
-        coverage: {
-          ...coverage,
-          value: {
-            ...coverage.value,
-            warnings: [
-              {
-                kind: "absent-unexplained",
-                path: "/srv/datasets",
-                detail: null,
-              },
-            ],
-          },
-        },
+        coverage: { ...coverage, value: { root: "/srv", datasets: [] } },
       },
     });
-    expect(screen.getByText(/Cross-check warnings/)).toBeInTheDocument();
-    expect(screen.getByText(/--one-file-system/)).toBeInTheDocument();
+    expect(
+      screen.getByText("No datasets in this snapshot."),
+    ).toBeInTheDocument();
   });
 
   it("says degraded rather than showing an empty report", () => {

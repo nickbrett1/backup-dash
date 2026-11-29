@@ -196,6 +196,37 @@ export function directChildren(nodes, prefix) {
   return [...children.values()].sort((a, b) => a.path.localeCompare(b.path));
 }
 
+/**
+ * The dataset directories actually present in the snapshot: the immediate
+ * child directories of `<root>/datasets`, with their aggregated byte totals.
+ * Files directly under datasets/ are not datasets, so they are skipped.
+ *
+ * @param {{path: string, type: string, size: number}[]} nodes
+ * @param {string} [datasetsRoot]
+ * @returns {{name: string, path: string, items: number, bytes: number}[]}
+ */
+export function listDatasets(
+  nodes,
+  datasetsRoot = `${COVERAGE_ROOT}/datasets`,
+) {
+  const base = datasetsRoot.replace(/\/+$/, "");
+  const prefix = `${base}/`;
+  const names = new Set();
+  for (const node of nodes) {
+    if (node.type !== "dir" || !node.path.startsWith(prefix)) continue;
+    const name = node.path.slice(prefix.length);
+    if (!name || name.includes("/")) continue;
+    names.add(name);
+  }
+  return [...names]
+    .sort((a, b) => a.localeCompare(b))
+    .map((name) => {
+      const path = `${base}/${name}`;
+      const summary = summarise(nodes, path);
+      return { name, path, items: summary.items, bytes: summary.bytes };
+    });
+}
+
 function isUnder(path, root) {
   return path === root || path.startsWith(`${root}/`);
 }
@@ -342,6 +373,7 @@ export function buildCoverage({
 
   return {
     root: rootPath,
+    datasets: listDatasets(nodes, `${rootPath}/datasets`),
     snapshot: snapshot
       ? {
           id: snapshot.id ?? null,

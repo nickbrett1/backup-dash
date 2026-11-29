@@ -7,6 +7,7 @@ import {
   createCoverageReader,
   createExcludeMatcher,
   directChildren,
+  listDatasets,
   parseExcludeFile,
   parseLsJson,
   summarise,
@@ -142,6 +143,15 @@ describe("aggregation", () => {
       present: false,
       items: 0,
       bytes: 0,
+    });
+  });
+
+  it("lists dataset directories present in the snapshot, skipping plain files", () => {
+    const datasets = listDatasets(healthyNodes());
+    expect(datasets.map((item) => item.name)).toEqual(["databento"]);
+    expect(datasets[0]).toMatchObject({
+      path: "/srv/datasets/databento",
+      bytes: DATABENTO,
     });
   });
 
