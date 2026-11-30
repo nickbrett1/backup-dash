@@ -26,7 +26,10 @@
 {:else}
   <div class="shell">
     <header class="topbar">
-      <a class="brand" href="/">backup<span>-dash</span></a>
+      <a class="brand" href="/">
+        <img class="brand-icon" src="/icon.svg" alt="" width="28" height="28" />
+        backup<span>-dash</span>
+      </a>
       <nav>
         {#each links as link (link.href)}
           <a

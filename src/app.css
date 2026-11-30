@@ -54,9 +54,23 @@ a {
 }
 
 .brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
   font-weight: 700;
   letter-spacing: -0.02em;
   font-size: 18px;
+}
+
+/* The app icon, same artwork as the home-screen tile. It is a full-bleed square,
+   so the radius here is what makes it read as an icon rather than a swatch;
+   7px against 28px is roughly the proportion iOS's squircle uses. */
+.brand-icon {
+  display: block;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  flex: none;
 }
 
 .brand span {
