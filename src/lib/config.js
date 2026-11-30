@@ -32,6 +32,13 @@ const DEFAULTS = {
   // top-level directory (all container data) exceeds Node's default
   // child-process buffer, so coverage's ls calls get a much larger cap.
   COVERAGE_LS_MAX_BUFFER_BYTES: "536870912",
+  // The backup run may precompute the dataset report and drop it here; it is
+  // read through the read-only /backup mount, so it costs the page nothing.
+  COVERAGE_MANIFEST_PATH: "/backup/coverage/latest.json",
+  // Where this process persists its own last good report. /data is the only
+  // writable volume (the same one history.jsonl uses), so a container restart
+  // does not empty the cache.
+  COVERAGE_CACHE_PATH: "/data/coverage.json",
   RESTIC_TIMEOUT_MS: "20000",
   NAS_TIMEOUT_MS: "20000",
   // How long after the next scheduled run we tolerate silence before calling
@@ -73,6 +80,8 @@ export function config() {
     coverageTtlMs: readInt("COVERAGE_TTL_MS"),
     coverageTimeoutMs: readInt("COVERAGE_TIMEOUT_MS"),
     coverageLsMaxBufferBytes: readInt("COVERAGE_LS_MAX_BUFFER_BYTES"),
+    coverageManifestPath: read("COVERAGE_MANIFEST_PATH"),
+    coverageCachePath: read("COVERAGE_CACHE_PATH"),
     resticTimeoutMs: readInt("RESTIC_TIMEOUT_MS"),
     nasTimeoutMs: readInt("NAS_TIMEOUT_MS"),
     graceMinutes: readInt("GRACE_MINUTES"),

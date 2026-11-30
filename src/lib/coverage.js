@@ -1,11 +1,17 @@
 // Snapshot coverage: what is actually inside a snapshot.
 //
 // The ground truth is the snapshot, not the source tree. Every number here is
-// derived from `restic ls --recursive` against one snapshot, aggregated per
-// top-level path under /srv. That is deliberately a different measurement from
-// `contents.js`, which reads the staging tree on the host: staging says what the
-// pipeline collected, coverage says what restic actually stored. They can
-// disagree without either being wrong.
+// derived from `restic ls --recursive` against one snapshot. That is
+// deliberately a different measurement from `contents.js`, which reads the
+// staging tree on the host: staging says what the pipeline collected, coverage
+// says what restic actually stored. They can disagree without either being
+// wrong.
+//
+// The page renders one thing: the dataset directories under /srv/datasets. So
+// the reader walks that subtree only (4.4k nodes, ~3 s over SFTP) instead of all
+// of /srv (356k nodes, ~11 s). The report can also arrive precomputed as a
+// manifest written by the backup run, and the last good report is persisted, so
+// a page view does not pay for the walk at all. See createCoverageReader.
 //
 // Two things this module must never do:
 //   * report an excluded path as merely "missing" — `exclude.txt` names it, so
@@ -17,11 +23,11 @@
 //     because the job passes no `--one-file-system`.
 //
 // `tests/coverage.test.js` covers the aggregation, both warning directions and
-// the cache's TTL/single-flight/stale-while-error behaviour.
+// the reader's walk; `tests/coverage-cache.test.js` covers the persisted cache,
+// the stale-while-revalidate behaviour and the pipeline manifest.
 
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { createCache } from "./cache.js";
+import { createPersistedCache } from "./persisted-cache.js";
 import { config } from "./config.js";
 import { listSnapshots, lsSnapshotJson } from "./restic.js";
 
@@ -389,110 +395,156 @@ export function buildCoverage({
 }
 
 /**
+ * The report the /coverage view renders: the immediate child directories of
+ * `<root>/datasets`, each with its aggregated size, and the snapshot it was
+ * measured in.
+ *
+ * Deliberately narrow. `buildCoverage` above builds the full row/warning matrix
+ * and needs a recursive walk of every top-level path under /srv; the page needs
+ * none of that, and paying for it was what made a cold /coverage take 17.7 s.
+ * `buildCoverage` is kept for its row/warning semantics (and its tests), but it
+ * is no longer on the page's hot path.
+ *
+ * @param {object} [input]
+ * @param {{id?: string, short_id?: string, time?: string}|null} [input.snapshot]
+ * @param {{path: string, type: string, size: number}[]} [input.nodes]
+ * @param {string} [input.root]
+ * @param {"restic"|"pipeline"} [input.source]  where the numbers came from
+ */
+export function buildDatasetReport({
+  snapshot = null,
+  nodes = [],
+  root = COVERAGE_ROOT,
+  source = "restic",
+} = {}) {
+  const rootPath = root.replace(/\/+$/, "");
+  const datasetsRoot = `${rootPath}/datasets`;
+  const datasets = listDatasets(nodes, datasetsRoot);
+  return {
+    version: 1,
+    source,
+    root: rootPath,
+    datasets_root: datasetsRoot,
+    snapshot: snapshot
+      ? {
+          id: snapshot.id ?? null,
+          short_id: snapshot.short_id ?? null,
+          time: snapshot.time ?? null,
+        }
+      : null,
+    datasets,
+    totals: datasets.reduce(
+      (totals, dataset) => ({
+        items: totals.items + dataset.items,
+        bytes: totals.bytes + dataset.bytes,
+      }),
+      { items: 0, bytes: 0 },
+    ),
+  };
+}
+
+/** A snapshot with no /srv/datasets is empty coverage, not a broken read. */
+function isMissingPath(error) {
+  return /not found|does not exist|no such file/i.test(errorText(error));
+}
+
+/**
  * Reader for the coverage view.
  *
- * `restic ls --recursive` over the whole of /srv is too expensive for the
- * default 20 s subprocess timeout, and the global mutex means the calls run one
- * at a time. So this walks it one top-level directory at a time, each with its
- * own longer timeout, and caches the result hourly instead of for the default
- * minute. `createCache` supplies the single-flight and stale-while-error
- * behaviour: a page must not 500 because restic or the NAS is down.
+ * Three sources, cheapest first:
+ *
+ *   1. A manifest written by the backup run (`/backup/coverage/latest.json`,
+ *      read-only mount). The pipeline already had the tree in hand, so this is
+ *      a file read — no restic call at all.
+ *   2. The last good report persisted by this process under /data. Served
+ *      immediately, even across a container restart; rebuilt behind the request
+ *      when it is older than the TTL.
+ *   3. `restic ls --recursive` of /srv/datasets only, with the longer timeout
+ *      and the oversized output buffer that walk needs.
+ *
+ * `createPersistedCache` supplies the TTL, single-flight, write-through and
+ * stale-while-error behaviour; a page must not 500 because restic or the NAS is
+ * down.
  *
  * @param {object} [deps]
  */
 export function createCoverageReader({
   loadSnapshotList = listSnapshots,
   ls = lsSnapshotJson,
-  excludePath = join(config().backupDir, "exclude.txt"),
-  readExclude = () => readFileSync(excludePath, "utf8"),
+  manifestPath = config().coverageManifestPath,
+  cachePath = config().coverageCachePath,
+  readManifestText = () => readFileSync(manifestPath, "utf8"),
   ttlMs = config().coverageTtlMs,
   timeoutMs = config().coverageTimeoutMs,
   maxBuffer = config().coverageLsMaxBufferBytes,
   root = COVERAGE_ROOT,
   now = () => Date.now(),
+  readText = readFileSync,
+  writeText = undefined,
 } = {}) {
   const rootPath = root.replace(/\/+$/, "");
+  const datasetsPath = `${rootPath}/datasets`;
 
-  function readExcludeText() {
+  /** The pipeline's own measurement, when the backup run wrote one. */
+  function readManifest() {
+    if (!manifestPath) return null;
     try {
-      return readExclude();
+      const stored = JSON.parse(readManifestText());
+      if (!stored || !Array.isArray(stored.datasets)) return null;
+      return { ...stored, source: "pipeline" };
     } catch {
-      return null; // unreadable is a warning, not a failure of the view
+      return null; // absent or half-written: fall through to restic
     }
   }
 
-  async function topLevel(snapshotId) {
-    const nodes = parseLsJson(
-      // No --recursive: restic lists this directory and its direct children,
-      // which is the cheap discovery call. A recursive walk of /srv is exactly
-      // what this design exists to avoid.
-      await ls(snapshotId, rootPath, {
-        recursive: false,
-        timeoutMs,
-        maxBuffer,
-      }),
-    );
-    return nodes
-      .filter((node) => node.path !== rootPath)
-      .filter((node) => isUnder(node.path, rootPath))
-      .filter((node) => !node.path.slice(rootPath.length + 1).includes("/"))
-      .map((node) => node.path);
-  }
-
   async function load() {
+    const manifest = readManifest();
+    if (manifest) return manifest;
+
     const snapshots = await loadSnapshotList();
     const ordered = (snapshots ?? [])
       .filter((snap) => snap && snap.id && snap.time)
       .sort((a, b) => String(a.time).localeCompare(String(b.time)));
     const latest = ordered.at(-1);
     if (!latest) throw new Error("no snapshots to measure");
-    const previous = ordered.at(-2) ?? null;
-
-    const roots = await topLevel(latest.id);
-
-    // Best effort: a missing baseline only costs one warning direction.
-    let baselineRoots = [];
-    if (previous) {
-      try {
-        baselineRoots = await topLevel(previous.id);
-      } catch {
-        baselineRoots = [];
-      }
-    }
 
     const nodes = [];
-    const errors = [];
-    for (const path of roots) {
-      try {
-        // Not `nodes.push(...parseLsJson(...))`: spreading a six-figure node
-        // list overflows the call stack ("Maximum call stack size exceeded").
-        for (const node of parseLsJson(
-          await ls(latest.id, path, {
-            recursive: true,
-            timeoutMs,
-            maxBuffer,
-          }),
-        )) {
-          nodes.push(node);
-        }
-      } catch (error) {
-        // One unreadable subtree degrades its row; the rest of the report is
-        // still worth rendering.
-        errors.push({ path, error: errorText(error) });
+    try {
+      // Positional path + --recursive. Deliberately one call: the dataset
+      // subtree is small, and walking the rest of /srv is what the page does
+      // not need. Not `push(...parseLsJson(...))`: spreading a large node list
+      // overflows the call stack.
+      for (const node of parseLsJson(
+        await ls(latest.id, datasetsPath, {
+          recursive: true,
+          timeoutMs,
+          maxBuffer,
+        }),
+      )) {
+        nodes.push(node);
       }
+    } catch (error) {
+      // A snapshot that predates /srv/datasets is empty coverage. Anything else
+      // (NAS down, repo locked, timeout) must keep the last good report, so it
+      // is re-thrown for the cache to flag degraded.
+      if (!isMissingPath(error)) throw error;
     }
 
-    return buildCoverage({
+    return buildDatasetReport({
       snapshot: latest,
-      roots,
       nodes,
-      baselineRoots,
-      excludeText: readExcludeText(),
-      excludePath,
-      errors,
       root: rootPath,
+      source: "restic",
     });
   }
 
-  return createCache({ name: "coverage", ttlMs, loader: load, now });
+  return createPersistedCache({
+    name: "coverage",
+    ttlMs,
+    loader: load,
+    path: cachePath,
+    now,
+    readText,
+    writeText,
+  });
 }

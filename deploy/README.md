@@ -158,6 +158,49 @@ generated Dockerfile, compose file and Homepage widget stay consistent:
 Regenerate with `overwrite: true` to apply these to an existing repo — existing
 app code is preserved; only generated infra files are updated.
 
+## 9. Coverage: where the numbers come from
+
+`/coverage` shows the dataset directories in the latest snapshot. The reader
+tries three sources, cheapest first (`src/lib/coverage.js`):
+
+1. **A manifest written by the backup run** — `/backup/coverage/latest.json`
+   (`COVERAGE_MANIFEST_PATH`), read through the read-only mount. A file read: the
+   page makes **no** restic call.
+2. **This process's own last good report** — `/data/coverage.json`
+   (`COVERAGE_CACHE_PATH`), written after each build and served immediately after
+   a restart. It is rebuilt _behind_ the request when it is older than
+   `COVERAGE_TTL_MS`, so a stale report is never a slow report.
+3. **`restic ls --recursive` of `/srv/datasets` only** — ~3 s against ~11 s for
+   all of `/srv`. This is the fallback when neither file exists.
+
+All three produce the same document. If the pipeline does not write a manifest,
+everything still works: layer 2 means only the very first request after a fresh
+`/data` volume pays for a walk.
+
+### Writing the manifest from the backup run
+
+The natural slot is the DAG's `check` step, which already runs restic against
+the snapshot it just wrote. `deploy/coverage-manifest.jq` turns restic's NDJSON
+listing into the report shape:
+
+```sh
+restic ls --recursive --json "$SNAP_ID" /srv/datasets \
+  | jq -s --arg id "$SNAP_ID" --arg short "$SNAP_SHORT_ID" --arg time "$SNAP_TIME" \
+      -f coverage-manifest.jq \
+  > "$OUT/coverage/latest.json.tmp"
+mv "$OUT/coverage/latest.json.tmp" "$OUT/coverage/latest.json"
+```
+
+Rules the filter encodes, and the dashboard relies on:
+
+- a **dataset is a directory** under `/srv/datasets/`; a file sitting directly in
+  `datasets/` is not one;
+- a dataset with **no files counts as a dataset** with `items: 0, bytes: 0`;
+- `items` counts files only, `bytes` sums file sizes only.
+
+Write it atomically (temp file + rename), as above: the dashboard may read the
+file at any moment.
+
 ---
 
 ## Service-specific prerequisites (added by the implementation)

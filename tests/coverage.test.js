@@ -315,10 +315,14 @@ describe("coverage reader", () => {
         );
       }
       if (path === "/srv/datasets") {
+        // Directories, because that is what a dataset is: a plain file sitting
+        // in datasets/ is not one, and listDatasets skips it on purpose.
         return ls(
           line("/srv/datasets", "dir"),
-          line("/srv/datasets/a.parquet", "file", DATASET_FILE),
-          line("/srv/datasets/b.parquet", "file", DATASET_FILE),
+          line("/srv/datasets/a", "dir"),
+          line("/srv/datasets/a/a.parquet", "file", DATASET_FILE),
+          line("/srv/datasets/b", "dir"),
+          line("/srv/datasets/b/b.parquet", "file", DATASET_FILE),
         );
       }
       if (path === "/srv/.um790-backup") {
@@ -345,6 +349,10 @@ describe("coverage reader", () => {
       ttlMs: 3_600_000,
       timeoutMs: 180_000,
       now: () => nowMs,
+      // Never the real /data or /backup paths: a test must not depend on, or
+      // write to, the host's volumes.
+      cachePath: null,
+      readManifestText: () => "",
       ...overrides,
     });
     return {
@@ -356,36 +364,26 @@ describe("coverage reader", () => {
     };
   }
 
-  it("walks each top-level directory recursively, with the longer timeout", async () => {
+  it("walks only the dataset subtree, with the longer timeout and buffer", async () => {
     const { instance, calls } = reader();
     const result = await instance.get();
     expect(result.degraded).toBe(false);
 
-    const discovery = calls.filter((call) => call.path === "/srv");
-    // Two snapshots (current + baseline), neither recursive: discovery is cheap.
-    expect(discovery).toHaveLength(2);
-    expect(discovery.every((call) => call.options.recursive === false)).toBe(
-      true,
-    );
+    // One walk, of the one subtree the page renders. The /srv discovery call is
+    // gone: the other top-level paths hold ~350k of the snapshot's 356k nodes
+    // and the page shows none of them.
+    expect(calls.map((call) => call.path)).toEqual(["/srv/datasets"]);
+    expect(calls[0].options.recursive).toBe(true);
+    expect(calls[0].options.timeoutMs).toBe(180_000);
+    // The subtree exceeds Node's default child-process buffer.
+    expect(calls[0].options.maxBuffer).toBeGreaterThan(16 * 1024 * 1024);
 
-    const walks = calls.filter((call) => call.path !== "/srv");
-    expect(walks.map((call) => call.path)).toEqual([
-      "/srv/datasets",
-      "/srv/.um790-backup",
-    ]);
-    expect(walks.every((call) => call.options.recursive === true)).toBe(true);
-    expect(walks.every((call) => call.options.timeoutMs === 180_000)).toBe(
-      true,
-    );
-    // The largest tree exceeds Node's default child-process buffer; the walking
-    // calls must carry the larger coverage cap.
-    expect(
-      walks.every((call) => call.options.maxBuffer > 16 * 1024 * 1024),
-    ).toBe(true);
-    expect(result.value.totals.bytes).toBe(DATASET_FILE * 2 + 120);
+    expect(result.value.source).toBe("restic");
+    expect(result.value.snapshot.id).toBe("bbb"); // newest by time
+    expect(result.value.totals.bytes).toBe(DATASET_FILE * 2);
   });
 
-  it("caches for an hour, not the default minute", async () => {
+  it("caches for an hour, then serves the old report while it rebuilds", async () => {
     const { instance, calls, advance } = reader();
     await instance.get();
     const afterFirst = calls.length;
@@ -394,8 +392,12 @@ describe("coverage reader", () => {
     await instance.get();
     expect(calls.length).toBe(afterFirst);
 
-    advance(3_600_000); // past the hour: reload
-    await instance.get();
+    advance(3_600_000); // past the hour: answer now, rebuild behind the request
+    const stale = await instance.get();
+    expect(stale.refreshing).toBe(true);
+    expect(stale.value.totals.bytes).toBe(DATASET_FILE * 2);
+
+    await instance.settled();
     expect(calls.length).toBeGreaterThan(afterFirst);
   });
 
@@ -407,15 +409,15 @@ describe("coverage reader", () => {
       instance.get(),
     ]);
     expect(results.map((result) => result.value.totals.bytes)).toEqual([
-      DATASET_FILE * 2 + 120,
-      DATASET_FILE * 2 + 120,
-      DATASET_FILE * 2 + 120,
+      DATASET_FILE * 2,
+      DATASET_FILE * 2,
+      DATASET_FILE * 2,
     ]);
-    // One discovery for the latest snapshot, one for the baseline, two walks.
-    expect(calls).toHaveLength(4);
+    // One walk, not three.
+    expect(calls).toHaveLength(1);
   });
 
-  it("serves the last good report, flagged degraded, when restic dies", async () => {
+  it("keeps the last good report and flags it degraded when a refresh fails", async () => {
     let fail = false;
     const { instance, advance } = reader({
       loadSnapshotList: async () => {
@@ -428,11 +430,17 @@ describe("coverage reader", () => {
 
     fail = true;
     advance(3_600_001);
-    const second = await instance.get();
-    expect(second.degraded).toBe(true);
-    expect(second.error).toMatch(/restic failed/);
-    expect(second.value).toEqual(first.value);
-    expect(second.asOf).toBe(first.asOf);
+    // The request is still answered at once, from the last good report.
+    const stale = await instance.get();
+    expect(stale.value).toEqual(first.value);
+    await instance.settled();
+
+    // The failure is then reported rather than hidden.
+    const after = await instance.get();
+    expect(after.degraded).toBe(true);
+    expect(after.error).toMatch(/restic failed/);
+    expect(after.value).toEqual(first.value);
+    expect(after.asOf).toBe(first.asOf);
   });
 
   it("resolves rather than rejecting when restic has never answered", async () => {
@@ -491,18 +499,15 @@ const args = process.argv.slice(2);
 const out = (value) => process.stdout.write(value);
 if (args.includes("snapshots")) {
   out(JSON.stringify([{ id: "snap1", short_id: "snap1", time: "2026-11-29T08:45:00Z" }]));
-} else if (args.at(-1) === "/srv") {
-  out(
-    [
-      JSON.stringify({ path: "/srv", type: "dir" }),
-      JSON.stringify({ path: "/srv/big", type: "dir" }),
-    ].join("\\n") + "\\n",
-  );
 } else {
-  const lines = [];
+  const lines = [JSON.stringify({ path: "/srv/datasets/big", type: "dir" })];
   for (let i = 0; i < ${NODES}; i += 1) {
     lines.push(
-      JSON.stringify({ path: "/srv/big/file-" + i, type: "file", size: 1 }),
+      JSON.stringify({
+        path: "/srv/datasets/big/file-" + i,
+        type: "file",
+        size: 1,
+      }),
     );
   }
   out(lines.join("\\n") + "\\n");
@@ -513,16 +518,15 @@ if (args.includes("snapshots")) {
     process.env.PATH = `${dir}:${savedPath}`;
     try {
       const reader = createCoverageReader({
-        readExclude: () => "",
-        excludePath: "/backup/exclude.txt",
+        cachePath: null,
+        readManifestText: () => "",
       });
       const result = await reader.get();
       expect(result.degraded).toBe(false);
-      expect(result.value.warnings).toEqual([]);
-      const row = result.value.rows.find((item) => item.path === "/srv/big");
-      expect(row.status).toBe("included");
-      expect(row.items).toBe(NODES);
-      expect(row.error).toBeNull();
+      expect(result.value.datasets).toEqual([
+        { name: "big", path: "/srv/datasets/big", items: NODES, bytes: NODES },
+      ]);
+      expect(result.value.totals).toEqual({ items: NODES, bytes: NODES });
     } finally {
       process.env.PATH = savedPath;
       rmSync(dir, { recursive: true, force: true });

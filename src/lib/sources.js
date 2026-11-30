@@ -118,9 +118,10 @@ export function getContents() {
  * Snapshot coverage — a different measurement from `getContents()`.
  *
  * `getContents()` reads the staging tree on the host and is paired with counts
- * from the pipeline state file. This reads the snapshot itself with `restic ls`
- * and aggregates per top-level path under /srv. Hourly TTL because the walk is
- * expensive; the cache's single-flight and stale-while-error behaviour keep the
+ * from the pipeline state file. This reads the snapshot itself with `restic ls`,
+ * limited to the /srv/datasets subtree the page renders. The report is
+ * persisted and revalidated in the background, so a page view does not wait for
+ * the walk; the cache's single-flight and stale-while-error behaviour keep the
  * page from 500ing while restic or the NAS is down.
  */
 export function getCoverage() {

@@ -66,6 +66,8 @@ services:
       COVERAGE_TTL_MS: ${COVERAGE_TTL_MS:-3600000}
       COVERAGE_TIMEOUT_MS: ${COVERAGE_TIMEOUT_MS:-180000}
       COVERAGE_LS_MAX_BUFFER_BYTES: ${COVERAGE_LS_MAX_BUFFER_BYTES:-536870912}
+      COVERAGE_MANIFEST_PATH: ${COVERAGE_MANIFEST_PATH:-/backup/coverage/latest.json}
+      COVERAGE_CACHE_PATH: ${COVERAGE_CACHE_PATH:-/data/coverage.json}
       HISTORY_PATH: ${HISTORY_PATH:-/data/history.jsonl}
     labels:
       - "com.centurylinklabs.watchtower.enable=true"
