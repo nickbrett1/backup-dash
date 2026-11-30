@@ -179,17 +179,28 @@ everything still works: layer 2 means only the very first request after a fresh
 
 ### Writing the manifest from the backup run
 
-The natural slot is the DAG's `check` step, which already runs restic against
-the snapshot it just wrote. `deploy/coverage-manifest.jq` turns restic's NDJSON
-listing into the report shape:
+The pipeline writes it from its `backup` phase, immediately after the phase has
+verified that the snapshot contains the staged payload — that is where the
+snapshot id is already in hand, and `check` was rejected as a slot because it is
+a property test of the repository (its tests pin "exactly two restic calls").
+The producer is `write_coverage_manifest` in `scripts/um790-backup.sh`, in the
+um790-backup repo; `deploy/coverage-manifest.jq` turns restic's NDJSON listing
+into the report shape:
 
 ```sh
 restic ls --recursive --json "$SNAP_ID" /srv/datasets \
-  | jq -s --arg id "$SNAP_ID" --arg short "$SNAP_SHORT_ID" --arg time "$SNAP_TIME" \
+  | jq -s -c --arg id "$SNAP_ID" --arg short "$SNAP_SHORT_ID" --arg time "$SNAP_TIME" \
       -f coverage-manifest.jq \
   > "$OUT/coverage/latest.json.tmp"
 mv "$OUT/coverage/latest.json.tmp" "$OUT/coverage/latest.json"
 ```
+
+`-s` is load-bearing: restic emits one JSON document per line, and without slurp
+the filter runs once per line and the rename keeps the last of ~4400 documents.
+
+The write is **non-fatal**. A listing that fails logs a WARNING and the backup
+run carries on: the data is in the snapshot either way, and this page falls back
+to layer 2 or 3.
 
 Rules the filter encodes, and the dashboard relies on:
 
@@ -199,7 +210,11 @@ Rules the filter encodes, and the dashboard relies on:
 - `items` counts files only, `bytes` sums file sizes only.
 
 Write it atomically (temp file + rename), as above: the dashboard may read the
-file at any moment.
+file at any moment. The directory (`/srv/.um790-backup/coverage`) is excluded
+from the backup by the pipeline's `deploy/exclude.txt` — each manifest would
+otherwise ride in the next snapshot describing one that is already superseded —
+and it reaches this container through the existing
+`/srv/.um790-backup:/backup:ro` mount, so layer 1 needs no compose change.
 
 ---
 
