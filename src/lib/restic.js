@@ -138,7 +138,7 @@ function execRestic(argv, { timeoutMs, maxBuffer, env }) {
 export async function runRestic(verbName, args = [], overrides = {}) {
   const verb = ResticVerb[verbName];
   assertVerb(verb);
-  const cfg = config();
+  const cfg = overrides.cfg ?? config();
   const argv = buildResticArgv(verb, args, cfg);
   const env = {
     ...process.env,
@@ -156,17 +156,20 @@ export async function runRestic(verbName, args = [], overrides = {}) {
   );
 }
 
-export async function listSnapshots() {
-  return JSON.parse((await runRestic("SNAPSHOTS", ["--json"])) || "[]");
+export async function listSnapshots(cfg = config()) {
+  return JSON.parse(
+    (await runRestic("SNAPSHOTS", ["--json"], { cfg })) || "[]",
+  );
 }
 
-export async function repoStats() {
+export async function repoStats(cfg = config()) {
   // raw-data = bytes actually stored, which is what `repo_bytes` means. The
   // default mode reports restore-size, a different (larger) number.
   return JSON.parse(
     // A cold stats walks every pack file: ~20 s on ryzen, i.e. exactly the
     // default subprocess timeout. Longer leash for this verb only.
     (await runRestic("STATS", ["--json", "--mode", "raw-data"], {
+      cfg,
       timeoutMs: 90_000,
     })) || "{}",
   );
@@ -187,19 +190,19 @@ export async function repoStats() {
 export async function lsSnapshotJson(
   snapshotId,
   path,
-  { recursive = true, timeoutMs, maxBuffer } = {},
+  { recursive = true, timeoutMs, maxBuffer, cfg } = {},
 ) {
   const args = ["--json"];
   if (recursive) args.push("--recursive");
   args.push(snapshotId, path);
-  const overrides = {};
+  const overrides = { cfg };
   if (timeoutMs !== undefined) overrides.timeoutMs = timeoutMs;
   if (maxBuffer !== undefined) overrides.maxBuffer = maxBuffer;
   return runRestic("LS", args, overrides);
 }
 
-export async function resticVersion() {
-  const raw = (await runRestic("VERSION", ["--json"])).trim();
+export async function resticVersion(cfg = config()) {
+  const raw = (await runRestic("VERSION", ["--json"], { cfg })).trim();
   try {
     return JSON.parse(raw).version ?? raw;
   } catch {

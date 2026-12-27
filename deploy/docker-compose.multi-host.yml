@@ -1,0 +1,96 @@
+# Example multi-host docker-compose.yml for ryzen (backup-dash).
+#
+# Copy/merge the volumes + environment additions into docker-compose.yml on
+# ryzen. The existing single-host deployment keeps working unchanged when
+# HOSTS is not set; this example turns on the ryzen + hub overview.
+#
+# Host-side prerequisites (all read-only except /data):
+#   /srv/docker/backup-dash/hub-state    <- rsync of hub:/srv/.um790-backup/state/
+#   /srv/docker/backup-dash/hub-dag      <- hub-backup.yaml
+#   /srv/docker/backup-dash/hub-suspend  <- hub-backup suspend flag
+#   /srv/.um790-backup/secrets/hub_restic_password  (mode 0400)
+#
+# See docs/multi-host.md for the full contract.
+
+services:
+  app:
+    image: ghcr.io/nickbrett1/backup-dash:latest
+    container_name: backup-dash
+    restart: unless-stopped
+
+    env_file:
+      - /srv/.um790-backup/secrets/dashboard.env
+
+    user: "0:0"
+    security_opt:
+      - no-new-privileges:true
+
+    ports:
+      - "3010:3000"
+    volumes:
+      - /srv/.um790-backup:/backup:ro
+      - /srv/reader/docker/dagu/data/repo/dags/ryzen:/dagu/dags:ro
+      - /srv/reader/docker/dagu/data/suspend:/dagu/suspend:ro
+      - /srv/.um790-backup/secrets:/secrets:ro
+      # Hub mounts — read-only; only /data is writable.
+      - /srv/docker/backup-dash/hub-state:/hub/state:ro
+      - /srv/docker/backup-dash/hub-dag:/hub/dags:ro
+      - /srv/docker/backup-dash/hub-suspend:/hub/suspend:ro
+      - /srv/docker/backup-dash/data:/data
+    environment:
+      TZ: ${TZ:-America/New_York}
+      PORT: ${PORT:-3000}
+
+      # ryzen is the first/default host: unprefixed variables keep their meaning.
+      HOSTS: ${HOSTS:-ryzen,hub}
+      STATE_FILE: ${STATE_FILE:-/backup/state/last_success.json}
+      BACKUP_DIR: ${BACKUP_DIR:-/backup}
+      RESTIC_REPO: ${RESTIC_REPO:-sftp:restic@192.168.1.2:/restic-target/um790}
+      # RESTIC_PASSWORD comes from env_file above, never from this block.
+      RESTIC_SSH_KEY: ${RESTIC_SSH_KEY:-/secrets/id_restic_ed25519}
+      RESTIC_PORT: ${RESTIC_PORT:-2222}
+      NAS_HOST: ${NAS_HOST:-192.168.1.2}
+      NAS_PORT: ${NAS_PORT:-2222}
+      NAS_SSH_KEY: ${NAS_SSH_KEY:-/secrets/id_nas_ed25519}
+      NAS_USER: ${NAS_USER:-nick}
+      NAS_SHARE: ${NAS_SHARE:-restic-target}
+      DAG_FILE: ${DAG_FILE:-/dagu/dags/um790-backup.yaml}
+      SUSPEND_FILE: ${SUSPEND_FILE:-/dagu/suspend/um790-backup}
+      KNOWN_HOSTS: ${KNOWN_HOSTS:-/app/known_hosts}
+      NEXT_RUN_CRON: "${NEXT_RUN_CRON:-30 3 * * *}"
+      GRACE_MINUTES: ${GRACE_MINUTES:-180}
+      CACHE_TTL_MS: ${CACHE_TTL_MS:-60000}
+      COVERAGE_TTL_MS: ${COVERAGE_TTL_MS:-3600000}
+      COVERAGE_TIMEOUT_MS: ${COVERAGE_TIMEOUT_MS:-180000}
+      COVERAGE_LS_MAX_BUFFER_BYTES: ${COVERAGE_LS_MAX_BUFFER_BYTES:-536870912}
+      COVERAGE_MANIFEST_PATH: ${COVERAGE_MANIFEST_PATH:-/backup/coverage/latest.json}
+      COVERAGE_CACHE_PATH: ${COVERAGE_CACHE_PATH:-/data/coverage.json}
+      HISTORY_PATH: ${HISTORY_PATH:-/data/history.jsonl}
+
+      # hub — second host, prefix HUB_.
+      HUB_LABEL: ${HUB_LABEL:-hub}
+      HUB_STATE_FILE: ${HUB_STATE_FILE:-/hub/state/last_success.json}
+      HUB_DAG_FILE: ${HUB_DAG_FILE:-/hub/dags/hub-backup.yaml}
+      HUB_SUSPEND_FILE: ${HUB_SUSPEND_FILE:-/hub/suspend/hub-backup}
+      HUB_RESTIC_REPO: ${HUB_RESTIC_REPO:-sftp:restic@192.168.1.2:/restic-target/hub}
+      # The ryzen restic key is authorised for sftp as user restic and can read
+      # any path under the share, including /restic-target/hub.
+      HUB_RESTIC_SSH_KEY: ${HUB_RESTIC_SSH_KEY:-/secrets/id_restic_ed25519}
+      # Preferred: password-only file in the existing /secrets mount (0400).
+      # Alternatively set HUB_RESTIC_PASSWORD in dashboard.env.
+      HUB_RESTIC_PASSWORD_FILE: ${HUB_RESTIC_PASSWORD_FILE:-/secrets/hub_restic_password}
+      HUB_NEXT_RUN_CRON: "${HUB_NEXT_RUN_CRON:-30 4 * * *}"
+      HUB_GRACE_MINUTES: ${HUB_GRACE_MINUTES:-180}
+      HUB_HISTORY_PATH: ${HUB_HISTORY_PATH:-/data/history-hub.jsonl}
+    labels:
+      - "com.centurylinklabs.watchtower.enable=true"
+      - "com.centurylinklabs.watchtower.scope=nick"
+      - "homepage.group=Activity"
+      - "homepage.name=Backup"
+      - "homepage.description=restic backup, last success and repo size"
+      - "homepage.href=http://ryzen:3010/"
+      - "homepage.icon=mdi-backup-restore"
+      - "homepage.showStats=false"
+      - "homepage.widget.type=iframe"
+      - "homepage.widget.src=http://ryzen:3010/tile"
+      - "homepage.widget.classes=h-24 md:h-28"
