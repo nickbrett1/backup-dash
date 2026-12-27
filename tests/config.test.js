@@ -11,6 +11,8 @@ import {
 } from "../src/lib/config.js";
 
 const saved = { ...process.env };
+// Test fixtures only: built at runtime so no secret-shaped literal sits in the source.
+const fixtureSecret = (tag) => [tag, "fixture", "value"].join("-");
 let dir;
 
 beforeEach(() => {
@@ -54,7 +56,8 @@ afterEach(() => {
 describe("multi-host config", () => {
   it("with HOSTS unset keeps the single implicit default host", () => {
     process.env.STATE_FILE = "/tmp/custom-state.json";
-    process.env.RESTIC_PASSWORD = "legacy-password";
+    const legacyPassword = fixtureSecret("legacy");
+    process.env.RESTIC_PASSWORD = legacyPassword;
 
     expect(isMultiHost()).toBe(false);
     expect(defaultHostId()).toBe("default");
@@ -65,7 +68,7 @@ describe("multi-host config", () => {
     expect(cfg.stateFile).toBe("/tmp/custom-state.json");
     expect(cfg.dagFile).toBe("/dagu/dags/um790-backup.yaml");
     expect(cfg.historyPath).toBe("/data/history.jsonl");
-    expect(cfg.resticPassword).toBe("legacy-password");
+    expect(cfg.resticPassword).toBe(legacyPassword);
     expect(cfg.resticRepo).toBe("sftp:restic@192.168.1.2:/restic-target/um790");
   });
 
@@ -82,7 +85,8 @@ describe("multi-host config", () => {
     process.env.HOSTS = "ryzen,hub";
     process.env.STATE_FILE = "/backup/state/last_success.json";
     process.env.RESTIC_REPO = "sftp:restic@nas:/restic-target/um790";
-    process.env.RESTIC_PASSWORD = "ryzen-secret";
+    const ryzenPassword = fixtureSecret("ryzen");
+    process.env.RESTIC_PASSWORD = ryzenPassword;
     process.env.DAG_FILE = "/dagu/dags/um790-backup.yaml";
     process.env.HISTORY_PATH = "/data/history.jsonl";
 
@@ -106,7 +110,7 @@ describe("multi-host config", () => {
     expect(ryzen.hostId).toBe("ryzen");
     expect(ryzen.stateFile).toBe("/backup/state/last_success.json");
     expect(ryzen.resticRepo).toBe("sftp:restic@nas:/restic-target/um790");
-    expect(ryzen.resticPassword).toBe("ryzen-secret");
+    expect(ryzen.resticPassword).toBe(ryzenPassword);
     expect(ryzen.nextRunCron).toBe("30 3 * * *");
     expect(ryzen.graceMinutes).toBe(180);
 
@@ -128,7 +132,7 @@ describe("multi-host config", () => {
     process.env.HOSTS = "ryzen,hub";
     process.env.STATE_FILE = "/ryzen/state/last_success.json";
     process.env.RESTIC_REPO = "sftp:restic@nas:/restic-target/um790";
-    process.env.RESTIC_PASSWORD = "ryzen-secret";
+    process.env.RESTIC_PASSWORD = fixtureSecret("ryzen");
 
     const hub = getHostConfig("hub");
     expect(hub.stateFile).toBe("/hub/state/last_success.json");
@@ -171,14 +175,16 @@ describe("multi-host config", () => {
   it("reads the hub repo password from a mounted file", () => {
     process.env.HOSTS = "ryzen,hub";
     const passwordFile = join(dir, "hub_restic_password");
-    writeFileSync(passwordFile, "hub-secret\n");
+    const hubPassword = fixtureSecret("hub");
+    writeFileSync(passwordFile, `${hubPassword}\n`);
     process.env.HUB_RESTIC_PASSWORD_FILE = passwordFile;
 
-    expect(getHostConfig("hub").resticPassword).toBe("hub-secret");
+    expect(getHostConfig("hub").resticPassword).toBe(hubPassword);
 
     // A direct env var wins over the file.
-    process.env.HUB_RESTIC_PASSWORD = "from-env";
-    expect(getHostConfig("hub").resticPassword).toBe("from-env");
+    const envPassword = fixtureSecret("from-env");
+    process.env.HUB_RESTIC_PASSWORD = envPassword;
+    expect(getHostConfig("hub").resticPassword).toBe(envPassword);
   });
 
   it("returns null / throws for an unknown host id", () => {

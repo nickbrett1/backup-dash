@@ -12,6 +12,9 @@ import { load as repoLoad } from "../src/routes/repo/+page.server.js";
 import { load as tileLoad } from "../src/routes/tile/+page.server.js";
 import { GET as statusGet } from "../src/routes/api/status/+server.js";
 
+// Test fixtures only: built at runtime so no secret-shaped literal sits in the source.
+const fixtureSecret = (tag) => [tag, "fixture", "value"].join("-");
+
 let dir;
 const saved = { ...process.env };
 const headers = { setHeaders: () => {} };
@@ -66,7 +69,7 @@ beforeEach(() => {
     NAS_HOST: "127.0.0.1",
     NAS_PORT: "1",
     RESTIC_REPO: "sftp:restic@127.0.0.1:/repo",
-    RESTIC_PASSWORD: "not-a-real-password",
+    RESTIC_PASSWORD: fixtureSecret("routes"),
     CACHE_TTL_MS: "0",
     NAS_TIMEOUT_MS: "1500",
     RESTIC_TIMEOUT_MS: "1500",

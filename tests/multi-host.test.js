@@ -13,6 +13,7 @@ import { GET as statusGet } from "../src/routes/api/status/+server.js";
 
 let dir;
 const saved = { ...process.env };
+const fixtureSecret = (tag) => [tag, "fixture", "value"].join("-");
 const headers = { setHeaders: () => {} };
 
 function writeState(file, { ageHours, runId, repoBytes, snapshots }) {
@@ -61,7 +62,7 @@ beforeEach(() => {
     DAG_FILE: join(dir, "ryzen-dag.yaml"),
     SUSPEND_FILE: join(dir, "ryzen-suspend", "um790-backup"),
     HISTORY_PATH: join(dir, "data", "history.jsonl"),
-    RESTIC_PASSWORD: "ryzen-secret",
+    RESTIC_PASSWORD: fixtureSecret("ryzen"),
     HUB_STATE_FILE: join(dir, "hub-state.json"),
     HUB_DAG_FILE: join(dir, "hub-dag.yaml"),
     HUB_SUSPEND_FILE: join(dir, "hub-suspend", "hub-backup"),
@@ -69,7 +70,7 @@ beforeEach(() => {
     HUB_RESTIC_REPO: "sftp:restic@127.0.0.1:/restic-target/hub",
     HUB_LABEL: "hub",
     HUB_RESTIC_SSH_KEY: join(dir, "no-key"),
-    HUB_RESTIC_PASSWORD: "hub-secret",
+    HUB_RESTIC_PASSWORD: fixtureSecret("hub"),
     RESTIC_SSH_KEY: join(dir, "no-key"),
     KNOWN_HOSTS: join(dir, "known_hosts"),
     RESTIC_REPO: "sftp:restic@127.0.0.1:/restic-target/um790",

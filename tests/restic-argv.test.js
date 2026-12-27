@@ -16,6 +16,9 @@ import {
   runRestic,
 } from "../src/lib/restic.js";
 
+const fixtureSecret = (tag) => [tag, "fixture", "value"].join("-");
+const resticPassword = fixtureSecret("restic");
+
 let dir;
 let argvFile;
 let savePath;
@@ -44,7 +47,7 @@ const cfg = {
   resticRepo: "sftp:restic@192.168.1.2:/restic-target/um790",
   resticSshKey: "/secrets/id_restic_ed25519",
   knownHosts: "/app/known_hosts",
-  resticPassword: "hunter2",
+  resticPassword,
   resticTimeoutMs: 20_000,
 };
 
@@ -104,7 +107,7 @@ describe("restic argv invariant", () => {
   it("passes the password in the environment, never in argv", async () => {
     await runRestic("VERSION", ["--json"], { env: { ...process.env } });
     const recorded = readFileSync(argvFile, "utf8");
-    expect(recorded).not.toContain("hunter2");
+    expect(recorded).not.toContain(resticPassword);
   });
 });
 
