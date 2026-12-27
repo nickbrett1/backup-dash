@@ -2,9 +2,10 @@
 // GET is the only export — see tests/no-write-path.test.js.
 import { statusReader } from "$lib/status.js";
 
-export async function GET() {
+export async function GET({ url } = {}) {
   try {
-    const status = await statusReader().getStatus();
+    const hostId = url?.searchParams?.get("host") ?? undefined;
+    const status = await statusReader(hostId).getStatus();
     return new Response(JSON.stringify(status), {
       status: 200,
       headers: {

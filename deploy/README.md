@@ -121,6 +121,15 @@ service.
   side of `publishPort`), so `127.0.0.1:3002:3000` produces
   `http://<hostname>:3002/` — never the container port.
 
+## 6b. Multi-host (ryzen + hub)
+
+To show both the ryzen and hub backups in one UI, set `HOSTS=ryzen,hub`,
+match the unprefixed variables to ryzen (unchanged), add the `HUB_*` variables,
+and mount the hub state/DAG/suspend directories read-only under `/hub/...`.
+`deploy/docker-compose.multi-host.yml` is a complete example; the exact
+env/mount contract and the rsync layout are in `docs/multi-host.md`. Without
+`HOSTS` the deployment behaves exactly as the single-host runbook above.
+
 ## 7. Data mounts
 
 Configure `dataMounts` in the genproj configuration to mount host directories

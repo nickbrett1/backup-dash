@@ -5,23 +5,32 @@
 // or a phone, and they have to answer instantly while the NAS is unreachable.
 
 import { createCache } from "./cache.js";
-import { config } from "./config.js";
+import { config, defaultHostId, getHostConfig } from "./config.js";
 import { readSchedule, readSuspend, resolveSchedule } from "./dag.js";
 import { appendHistory, growthPerRun, readHistory, trend } from "./history.js";
 import { formatAge, formatInZone, nextRun } from "./schedule.js";
 import { readState, unknownState, UNKNOWN, verdict } from "./state.js";
 
-let shared;
+const readers = new Map();
 
-/** Lazy singleton so routes do not capture the environment at import time. */
-export function statusReader() {
-  if (!shared) shared = createStatusReader();
-  return shared;
+/**
+ * Lazy per-host singleton so routes do not capture the environment at import
+ * time. Without an argument it is the default (first) host, preserving the
+ * single-host behaviour.
+ */
+export function statusReader(hostId) {
+  const id = hostId ?? defaultHostId();
+  if (!readers.has(id)) {
+    const cfg = getHostConfig(id);
+    if (!cfg) throw new Error(`unknown host: ${id}`);
+    readers.set(id, createStatusReader(cfg));
+  }
+  return readers.get(id);
 }
 
 /** Tests only. */
 export function resetStatusReader() {
-  shared = undefined;
+  readers.clear();
 }
 
 export function createStatusReader(cfg = config()) {
@@ -33,7 +42,7 @@ export function createStatusReader(cfg = config()) {
   const scheduleCache = createCache({
     name: "schedule",
     ttlMs: cfg.cacheTtlMs,
-    loader: async () => resolveSchedule(cfg.dagFile),
+    loader: async () => resolveSchedule(cfg.dagFile, cfg),
   });
 
   return {
@@ -118,6 +127,7 @@ export function createStatusReader(cfg = config()) {
             );
 
       return {
+        host: { id: cfg.hostId, label: cfg.hostLabel },
         as_of: now.toISOString(),
         verdict: verdictState,
         unknown_reason: verdictState === UNKNOWN ? state.error : null,

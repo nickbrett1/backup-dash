@@ -28,18 +28,34 @@ If a feature needs one of those relaxed, that is a design change, not a tweak.
 
 ## Routes
 
-| Route         | Reads                                      | Notes                                                                                          |
-| ------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| `/`           | state file, DAG, suspend flag, own history | never touches restic or SSH                                                                    |
-| `/tile`       | same                                       | Homepage iframe: one status line, one meter, no chrome                                         |
-| `/contents`   | state + `/backup` tree                     | **staging only** — not a coverage report; `/srv` payloads are in the snapshot but never listed |
-| `/snapshots`  | NAS over SSH                               | sizes for the newest 12 only                                                                   |
-| `/repo`       | restic `snapshots` + `stats`               | cross-checks `repo_bytes`                                                                      |
-| `/health`     | —                                          | the container HEALTHCHECK target                                                               |
-| `/api/status` | as `/`                                     | debugging only                                                                                 |
+| Route         | Reads                                      | Notes                                                                                                                                     |
+| ------------- | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `/`           | state file, DAG, suspend flag, own history | single-host: status page; multi-host (`HOSTS` with >1 host): landing overview of every host                                               |
+| `/tile`       | same                                       | Homepage iframe: one status line, one meter, no chrome                                                                                    |
+| `/contents`   | state + `/backup` tree                     | **staging only** — not a coverage report; `/srv` payloads are in the snapshot but never listed                                            |
+| `/snapshots`  | NAS over SSH                               | sizes for the newest 12 only                                                                                                              |
+| `/repo`       | restic `snapshots` + `stats`               | cross-checks `repo_bytes`                                                                                                                 |
+| `/health`     | —                                          | the container HEALTHCHECK target                                                                                                          |
+| `/api/status` | as `/`                                     | debugging only; `?host=<id>` selects a host when multi-host is on                                                                         |
+| `/host/<id>`  | per-host status view                       | same dashboard as `/` for a named host; `/host/<id>/tile`, `/repo`, `/contents`, `/coverage`, `/snapshots` mirror the default-host routes |
 
 Each source has its own 60 s cache, single-flight, stale-while-error. **No page
 500s because a source is down**; the panel says `degraded` with its `as_of`.
+
+## Multi-host
+
+`HOSTS=ryzen,hub` turns on the multi-host UI: `/` lists every host with its
+verdict (overdue hosts highlighted), last success, age, next run and links to
+per-host views; `/host/<id>` (and its `/tile`, `/repo`, `/contents`,
+`/coverage`, `/snapshots` subroutes) shows the same dashboard as today for that
+host. The first host uses the existing unprefixed variables, so an existing
+compose file keeps working with `HOSTS` unset. Other hosts use a prefix such as
+`HUB_` (`HUB_STATE_FILE`, `HUB_DAG_FILE`, `HUB_SUSPEND_FILE`, `HUB_RESTIC_REPO`,
+`HUB_RESTIC_SSH_KEY`, `HUB_NEXT_RUN_CRON`, `HUB_GRACE_MINUTES`, `HUB_LABEL`, ...).
+
+The full env/mount contract for the hub on ryzen is in `docs/multi-host.md`, and
+`deploy/docker-compose.multi-host.yml` is a ready-to-merge compose example. The
+read-only invariant is unchanged: every mount except `/data` is `:ro`.
 
 ## Local development
 

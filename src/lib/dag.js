@@ -40,8 +40,7 @@ export function readSchedule(dagFile = config().dagFile) {
 }
 
 /** Schedule with the NEXT_RUN_CRON fallback applied. */
-export function resolveSchedule(dagFile) {
-  const cfg = config();
+export function resolveSchedule(dagFile, cfg = config()) {
   const fromDag = readSchedule(dagFile ?? cfg.dagFile);
   if (fromDag.ok) return { ...fromDag, fallback: false };
   return {
